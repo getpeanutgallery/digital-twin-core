@@ -1,7 +1,10 @@
 node_modules/
-npm-debug.log
-*.cassette
-*.json
-!cassettes/keep
-test-store-*
 .DS_Store
+npm-debug.log
+*.log
+
+# Local recordings store (default)
+.digital-twins/
+
+# Test artifacts
+test-store-*
