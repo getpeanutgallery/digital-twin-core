@@ -1,0 +1,30 @@
+{
+  "name": "digital-twin-core",
+  "version": "1.0.0",
+  "description": "Core library for digital twin recording and replay",
+  "type": "commonjs",
+  "main": "index.js",
+  "bin": {
+    "dtwin": "./bin/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "files": [
+    "lib/",
+    "bin/",
+    "README.md"
+  ],
+  "keywords": [
+    "digital-twin",
+    "testing",
+    "cassette",
+    "record",
+    "replay"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "yargs": "^18.0.0"
+  }
+}

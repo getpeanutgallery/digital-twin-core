@@ -104,7 +104,7 @@ const hash = stableHash(normalized);
 // 'sha256$abc123...'
 
 // One-step
-const { normalized, hash } = normalizeAndHash(request, options);
+const { normalized: n2, hash: h2 } = normalizeAndHash(request, options);
 ```
 
 ### Cassette Schema v1
@@ -178,14 +178,6 @@ const safeRequest = redactRequest(request);
 
 // Redact entire cassette
 const safeCassette = redactCassette(cassette);
-
-// Custom pattern
-const custom = createRedactionPattern({
-  name: 'My secret field',
-  pattern: /"my_secret"\s*:\s*"[^"]+"/gi,
-  type: 'body',
-  replacement: '"my_secret": "REDACTED"'
-});
 ```
 
 ### TwinStore
@@ -207,13 +199,6 @@ const loaded = await store.read('my-cassette');
 
 // Delete
 await store.delete('my-cassette');
-
-// Stats
-const stats = await store.stats();
-// { cassetteCount, totalInteractions, totalSize, averageSize }
-
-// Clear all
-await store.clear();  // DANGER!
 ```
 
 ### TwinEngine
@@ -230,7 +215,7 @@ const engine = new TwinEngine({
     includeBody: true,
     headerBlacklist: ['authorization', 'cookie']
   },
-  redactionPatterns: [] // custom redaction
+  redactionPatterns: []
 });
 
 // Create cassette
@@ -241,34 +226,13 @@ await engine.record(request, response, { durationMs: 150 });
 
 // Replay single request
 const { match, response: replayed, hash } = await engine.replay(request);
-
-// Replay all (verifies hash consistency)
-const allResults = await engine.replayAll();
-
-// Validate
-const { valid, errors } = engine.validate();
-
-// Metadata
-const meta = engine.getMeta();
-const count = engine.getInteractionCount();
 ```
-
-## Environment Variables
-
-| Variable | Effect |
-|----------|--------|
-| `DTWIN_STORE_DIR` | Override default store directory |
-| `DTWIN_READ_ONLY` | Set to 'true' to prevent writes |
-| `DTWIN_INCLUDE_HEADERS` | Set to 'false' to ignore headers |
-| `DTWIN_INCLUDE_BODY` | Set to 'false' to ignore body |
 
 ## Testing
 
 ```bash
 npm test
 ```
-
-Runs the `node:test` suite covering hashing, matching, and cassette operations.
 
 ## License
 
