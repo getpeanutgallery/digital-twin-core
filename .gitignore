@@ -8,3 +8,7 @@ npm-debug.log
 
 # Test artifacts
 test-store-*
+
+# Dolt database files (added by bd init)
+.dolt/
+*.db
