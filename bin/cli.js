@@ -82,12 +82,17 @@ const argv = yargs(hideBin(process.argv))
       // Replay
       const result = await engine.replay(request);
 
+      const responseStatus = result.response?.status
+        ?? result.response?.error?.status
+        ?? result.response?.body?.status
+        ?? null;
+
       console.log(JSON.stringify({
         hash: result.hash,
         match: result.match,
         matchCount: result.matchCount || 1,
         interactionId: result.interaction?.id || null,
-        responseStatus: result.response?.status || null
+        responseStatus
       }, null, 2));
 
       process.exit(result.match ? 0 : 1);
