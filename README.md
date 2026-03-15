@@ -12,7 +12,7 @@ npm install digital-twin-core
 
 - **Request Normalization** - Canonicalize requests for stable hashing
 - **Stable Hashing** - Deterministic SHA-256 hashes of normalized requests
-- **Cassette Schema v1** - Structured storage of recorded interactions
+- **Cassette Schema v1.1** - Structured storage of recorded interactions, including validation for recorded transport/provider failure metadata
 - **Redaction Utilities** - Securely remove sensitive data (secrets, PII)
 - **TwinStore** - Filesystem-based cassette storage
 - **TwinEngine** - Record/replay orchestration
@@ -107,7 +107,7 @@ const hash = stableHash(normalized);
 const { normalized: n2, hash: h2 } = normalizeAndHash(request, options);
 ```
 
-### Cassette Schema v1
+### Cassette Schema v1.1
 
 ```javascript
 const { cassette } = require('digital-twin-core');
@@ -135,7 +135,7 @@ Cassette structure:
 
 ```json
 {
-  "version": "1.0",
+  "version": "1.1",
   "meta": {
     "name": "string",
     "description": "string",
@@ -166,6 +166,12 @@ Cassette structure:
   ]
 }
 ```
+
+Validation remains backward-compatible with `1.0` cassettes, but newly created cassettes default to `1.1` so recorded transport/provider failure envelopes can be validated during replay and recovery debugging. When a response is a recorded digital-twin error (`__digitalTwinError: true`), `cassette.validate()` now validates additive metadata such as:
+
+- `error.failureCategory`, `error.failureCode`, `error.retryable`
+- `error.providerRequest`, `error.providerResponse`
+- `error.recordedFailure` refs with stable cassette/interaction identifiers from `digital-twin-router`
 
 ### Redaction
 

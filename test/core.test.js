@@ -20,7 +20,8 @@ const {
   createCassette,
   validateCassette,
   addInteraction,
-  findByHash
+  findByHash,
+  RECORDED_FAILURE_VERSION
 } = cassette;
 
 const {
@@ -81,14 +82,24 @@ describe('Request Normalization & Hashing', () => {
   });
 });
 
-describe('Cassette Schema v1', () => {
+describe('Cassette Schema v1.1', () => {
   test('createCassette builds valid structure', () => {
     const c = createCassette('test-cassette', { description: 'Test suite' });
 
-    assert.strictEqual(c.version, '1.0');
+    assert.strictEqual(c.version, '1.1');
+    assert.strictEqual(c.meta.version, '1.1');
     assert.strictEqual(c.meta.name, 'test-cassette');
     assert.ok(Array.isArray(c.interactions));
     assert.strictEqual(c.interactions.length, 0);
+  });
+
+  test('validateCassette remains backward compatible with v1.0 cassettes', () => {
+    const c = createCassette('legacy', { version: '1.0' });
+    addInteraction(c, { method: 'GET', url: '/' }, { status: 200 });
+
+    const result = validateCassette(c);
+    assert.strictEqual(result.valid, true);
+    assert.strictEqual(result.errors.length, 0);
   });
 
   test('addInteraction appends entry', () => {
@@ -131,6 +142,97 @@ describe('Cassette Schema v1', () => {
     // Both should share same hash if normalized identically
     const matches = findByHash(c, interaction1.interactionId);
     assert.ok(matches.length >= 1);
+  });
+
+  test('validateCassette accepts recorded failure metadata on digital twin errors', () => {
+    const c = createCassette('recorded-error');
+    addInteraction(c,
+      { method: 'GET', url: 'https://api.example.com/error' },
+      {
+        __digitalTwinError: true,
+        status: 599,
+        headers: {},
+        body: null,
+        error: {
+          name: 'UpstreamError',
+          message: 'upstream failed',
+          code: 'EUPSTREAM',
+          status: 429,
+          requestId: 'req_123',
+          provider: 'openrouter',
+          failureCategory: 'rate_limit',
+          failureCode: 'http_429',
+          retryable: true,
+          classification: 'retryable',
+          providerRequest: {
+            method: 'POST',
+            url: 'https://openrouter.ai/api/v1/chat/completions',
+            headers: { 'content-type': 'application/json' },
+            body: { model: 'openrouter/test-model' }
+          },
+          providerResponse: {
+            status: 429,
+            headers: { 'x-request-id': 'req_123' },
+            body: { error: { message: 'Rate limited' } }
+          },
+          recordedFailure: {
+            version: RECORDED_FAILURE_VERSION,
+            cassetteName: 'recorded-error',
+            storeDir: '/tmp/twins',
+            cassettePath: '/tmp/twins/recorded-error/recorded-error.json',
+            interactionId: 'entry_123',
+            requestHash: 'hash_123',
+            recordedAt: '2026-03-14T22:00:00.000Z',
+            request: {
+              method: 'GET',
+              url: 'https://api.example.com/error'
+            }
+          },
+          debug: {
+            response: {
+              status: 429
+            }
+          }
+        }
+      }
+    );
+
+    const result = validateCassette(c);
+    assert.strictEqual(result.valid, true);
+    assert.deepStrictEqual(result.errors, []);
+  });
+
+  test('validateCassette rejects malformed recorded failure metadata', () => {
+    const c = createCassette('bad-recorded-error');
+    addInteraction(c,
+      { method: 'GET', url: 'https://api.example.com/error' },
+      {
+        __digitalTwinError: true,
+        error: {
+          name: 'BrokenError',
+          message: 'broken envelope',
+          recordedFailure: {
+            version: 'wrong-version',
+            cassetteName: '',
+            storeDir: '/tmp/twins',
+            cassettePath: '/tmp/twins/bad.json',
+            interactionId: '',
+            requestHash: '',
+            recordedAt: 'not-a-date',
+            request: {
+              method: '',
+              url: ''
+            }
+          }
+        }
+      }
+    );
+
+    const result = validateCassette(c);
+    assert.strictEqual(result.valid, false);
+    assert.ok(result.errors.some((error) => error.includes('recordedFailure.version')));
+    assert.ok(result.errors.some((error) => error.includes('recordedFailure.recordedAt')));
+    assert.ok(result.errors.some((error) => error.includes('recordedFailure.request.method')));
   });
 });
 

@@ -23,7 +23,9 @@ module.exports = {
     findInteraction: cassetteLib.findInteraction,
     findByHash: cassetteLib.findByHash,
     merge: cassetteLib.mergeCassettes,
-    CASSETTE_VERSION: cassetteLib.CASSETTE_VERSION
+    CASSETTE_VERSION: cassetteLib.CASSETTE_VERSION,
+    SUPPORTED_CASSETTE_VERSIONS: cassetteLib.SUPPORTED_CASSETTE_VERSIONS,
+    RECORDED_FAILURE_VERSION: cassetteLib.RECORDED_FAILURE_VERSION
   },
 
   // Redaction Utils
