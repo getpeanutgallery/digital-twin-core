@@ -527,4 +527,45 @@ describe('TwinEngine', () => {
     // All should match because we're replaying the same cassette
     results.forEach(r => assert.strictEqual(r.match, true));
   });
+
+  test('replayAll stays true after persisted request bodies are sanitized on write', async () => {
+    const cassettePath = path.join(__dirname, `replay-all-sanitized-${Date.now()}.json`);
+    const request = {
+      method: 'POST',
+      url: 'https://example.com/upload',
+      headers: {
+        Authorization: 'Bearer sk-or-secret-key-1234567890',
+        'Content-Type': 'application/json'
+      },
+      body: {
+        audio: 'data:audio/mp3;base64,QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=',
+        prompt: 'hello'
+      }
+    };
+
+    try {
+      const writer = new TwinEngine({ cassettePath, readOnly: false });
+      writer.create('replay-all-sanitized');
+      await writer.record(request, { status: 200, body: { ok: true } });
+
+      const persisted = JSON.parse(readFileSync(cassettePath, 'utf8'));
+      assert.strictEqual(
+        persisted.interactions[0].request.body,
+        '{"audio":"data:audio/mp3;base64,[REDACTED]","prompt":"hello"}'
+      );
+
+      const reader = new TwinEngine({ cassettePath, readOnly: false });
+      await reader.load(cassettePath);
+
+      const replay = await reader.replay(request);
+      assert.strictEqual(replay.match, true);
+
+      const results = await reader.replayAll();
+      assert.strictEqual(results.length, 1);
+      assert.strictEqual(results[0].match, true);
+      assert.strictEqual(results[0].hash, persisted.interactions[0].interactionId);
+    } finally {
+      rmSync(cassettePath, { force: true });
+    }
+  });
 });
