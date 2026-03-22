@@ -35,6 +35,8 @@ module.exports = {
     redactBody: redactionLib.redactBody,
     redactHeaders: redactionLib.redactHeaders,
     redactCassette: redactionLib.redactCassette,
+    sanitizeSecretString: redactionLib.sanitizeSecretString,
+    sanitizeValue: redactionLib.sanitizeValue,
     DEFAULT_PATTERNS: redactionLib.DEFAULT_REDACTION_PATTERNS,
     createPattern: redactionLib.createRedactionPattern
   },

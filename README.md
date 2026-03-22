@@ -176,13 +176,15 @@ Validation remains backward-compatible with `1.0` cassettes, but newly created c
 ### Redaction
 
 ```javascript
-const { redactRequest, redactResponse, redactCassette, DEFAULT_PATTERNS } = require('digital-twin-core');
+const { redactRequest, redactResponse, redactCassette, sanitizeSecretString, DEFAULT_PATTERNS } = require('digital-twin-core');
 
-// Auto-redacts: Authorization, Cookie, Set-Cookie, X-API-Key headers
-// Body patterns: "api_key", "password", "token", "secret", SSNs, credit cards
+// Auto-redacts: Authorization / Proxy-Authorization, Cookie, Set-Cookie,
+// X-API-Key / X-Goog-Api-Key headers, bearer tokens, common provider key shapes,
+// auth query params, and inline data:...;base64 payloads.
 const safeRequest = redactRequest(request);
+const safeDebugUrl = sanitizeSecretString(debugUrl);
 
-// Redact entire cassette
+// Redact entire cassette, including nested metadata/debug envelopes.
 const safeCassette = redactCassette(cassette);
 ```
 
@@ -193,13 +195,14 @@ const { TwinStore } = require('digital-twin-core');
 
 const store = new TwinStore({
   storeDir: './cassettes',  // default: ./.digital-twins
-  createIfMissing: true
+  createIfMissing: true,
+  sanitizeOnWrite: true     // default; set false only for tightly-controlled local debugging
 });
 
 // List all cassettes
 const ids = await store.list();
 
-// Read/write
+// Read/write (writes are sanitized by default)
 await store.write('my-cassette', cassette);
 const loaded = await store.read('my-cassette');
 
@@ -216,6 +219,7 @@ const store = new TwinStore({ storeDir: './cassettes' });
 const engine = new TwinEngine({
   store,
   readOnly: false,
+  sanitizeOnWrite: true,
   normalizerOptions: {
     includeHeaders: true,
     includeBody: true,

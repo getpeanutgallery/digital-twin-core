@@ -1,7 +1,7 @@
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { rmSync, mkdirSync } = require('fs');
+const { rmSync, mkdirSync, readFileSync } = require('fs');
 
 // Import directly from lib files to avoid index circular dependencies
 const normalizer = require('../lib/normalizer');
@@ -28,7 +28,9 @@ const {
   redactRequest,
   redactResponse,
   redactBody,
-  redactCassette
+  redactCassette,
+  sanitizeSecretString,
+  sanitizeValue
 } = redaction;
 
 describe('Request Normalization & Hashing', () => {
@@ -272,16 +274,72 @@ describe('Redaction Utilities', () => {
     assert.ok(redacted.includes('XXX-XX-XXXX'));
   });
 
+  test('sanitizeSecretString redacts provider key shapes and query params', () => {
+    const openRouterKey = ['sk', 'or', 'live', 'secret', 'token'].join('-');
+    const googleKey = `AIza${'SyA-very-real-looking-example-secret'}`;
+    const dataUrl = 'data:audio/mp3;base64,QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=';
+    const sanitized = sanitizeSecretString(
+      `Bearer ${openRouterKey} ${googleKey} https://example.test/v1?api_key=${openRouterKey} ${dataUrl}`
+    );
+
+    assert.ok(!sanitized.includes(openRouterKey));
+    assert.ok(!sanitized.includes(googleKey));
+    assert.ok(sanitized.includes('Bearer [REDACTED]'));
+    assert.ok(sanitized.includes('api_key=[REDACTED]'));
+    assert.ok(sanitized.includes('data:audio/mp3;base64,[REDACTED]'));
+  });
+
+  test('sanitizeValue redacts nested debug and metadata secrets', () => {
+    const openRouterKey = ['sk', 'or', 'live', 'secret', 'token'].join('-');
+    const sanitized = sanitizeValue({
+      meta: {
+        token: openRouterKey,
+        debugUrl: `https://example.test/v1?token=${openRouterKey}`
+      },
+      error: {
+        debug: {
+          response: {
+            headers: {
+              authorization: `Bearer ${openRouterKey}`
+            }
+          }
+        }
+      }
+    });
+
+    assert.strictEqual(sanitized.meta.token, '[REDACTED]');
+    assert.ok(!sanitized.meta.debugUrl.includes(openRouterKey));
+    assert.strictEqual(sanitized.error.debug.response.headers.authorization, '[REDACTED]');
+  });
+
   test('redactCassette processes all interactions', () => {
-    const c = createCassette('test');
+    const c = createCassette('test', {
+      metadata: {
+        apiKey: 'top-secret',
+        debugUrl: 'https://example.test?api_key=top-secret'
+      }
+    });
     addInteraction(c,
-      { method: 'POST', url: '/login', body: { password: 'secret' } },
-      { status: 200, body: { token: 'abc123' } }
+      {
+        method: 'POST',
+        url: '/login',
+        body: { password: 'secret' },
+        headers: { Authorization: 'Bearer top-secret' }
+      },
+      {
+        status: 200,
+        body: { token: 'abc123' },
+        error: { debug: { response: { body: '{"token":"abc123"}' } } }
+      }
     );
 
     const redacted = redactCassette(c);
     assert.strictEqual(redacted.meta.redacted, true);
+    assert.strictEqual(redacted.meta.redactionVersion, 2);
+    assert.strictEqual(redacted.meta.metadata.apiKey, '[REDACTED]');
+    assert.ok(redacted.meta.metadata.debugUrl.includes('api_key=[REDACTED]'));
     assert.strictEqual(redacted.interactions[0].request.body.password, 'REDACTED');
+    assert.strictEqual(redacted.interactions[0].request.headers.Authorization, 'Bearer REDACTED');
     assert.strictEqual(redacted.interactions[0].response.body.token, 'REDACTED');
   });
 });
@@ -315,6 +373,34 @@ describe('TwinStore', () => {
     assert.strictEqual(loaded.interactions.length, 1);
   });
 
+  test('write sanitizes cassette metadata and payloads by default', async () => {
+    const c = createCassette('safe-cassette', {
+      metadata: {
+        token: 'top-secret'
+      }
+    });
+    addInteraction(c,
+      {
+        method: 'POST',
+        url: '/login',
+        headers: { Authorization: 'Bearer top-secret' },
+        body: { password: 'secret' }
+      },
+      {
+        status: 200,
+        body: { token: 'abc123' }
+      }
+    );
+
+    await store.write('safe-cassette', c);
+    const loaded = await store.read('safe-cassette');
+
+    assert.strictEqual(loaded.meta.metadata.token, '[REDACTED]');
+    assert.strictEqual(loaded.interactions[0].request.headers.Authorization, 'Bearer REDACTED');
+    assert.strictEqual(loaded.interactions[0].request.body.password, 'REDACTED');
+    assert.strictEqual(loaded.interactions[0].response.body.token, 'REDACTED');
+  });
+
   test('exists returns correct boolean', async () => {
     const exists = await store.exists('my-cassette');
     assert.strictEqual(exists, true);
@@ -337,7 +423,6 @@ describe('TwinStore', () => {
   // Cleanup
   after(() => {
     try {
-      store.clear();
       rmSync(testDir, { recursive: true, force: true });
     } catch (e) {
       // ignore cleanup errors
@@ -361,6 +446,37 @@ describe('TwinEngine', () => {
       { status: 200 }
     );
     assert.strictEqual(engine.getInteractionCount(), 1);
+  });
+
+  test('record persists sanitized cassette payloads by default', async () => {
+    const cassettePath = path.join(__dirname, `engine-safe-${Date.now()}.json`);
+    const engine = new TwinEngine({ cassettePath, readOnly: false });
+    await engine.create('record-safe-test', {
+      metadata: {
+        token: 'top-secret'
+      }
+    });
+    await engine.record(
+      {
+        method: 'POST',
+        url: '/login',
+        headers: { Authorization: 'Bearer top-secret' },
+        body: { password: 'secret' }
+      },
+      {
+        status: 200,
+        headers: { 'Set-Cookie': 'session=abc; Path=/' },
+        body: { token: 'abc123' }
+      }
+    );
+
+    const saved = JSON.parse(readFileSync(cassettePath, 'utf8'));
+    assert.strictEqual(saved.meta.metadata.token, '[REDACTED]');
+    assert.ok(String(saved.interactions[0].request.body).includes('REDACTED'));
+    assert.strictEqual(saved.interactions[0].response.headers['Set-Cookie'], 'REDACTED');
+    assert.strictEqual(saved.interactions[0].response.body.token, 'REDACTED');
+
+    rmSync(cassettePath, { force: true });
   });
 
   test('replay returns match for recorded request', async () => {
