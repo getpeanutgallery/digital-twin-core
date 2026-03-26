@@ -312,6 +312,29 @@ describe('Redaction Utilities', () => {
     assert.strictEqual(sanitized.error.debug.response.headers.authorization, '[REDACTED]');
   });
 
+  test('sanitizeValue redacts large nested base64 blobs from provider payloads', () => {
+    const base64Blob = Buffer.alloc(4096, 7).toString('base64');
+    const sanitized = sanitizeValue({
+      providerRequest: {
+        body: {
+          messages: [
+            {
+              content: [
+                { type: 'text', text: 'hello' },
+                { type: 'input_audio', input_audio: { data: base64Blob } }
+              ]
+            }
+          ]
+        }
+      }
+    });
+
+    assert.match(
+      sanitized.providerRequest.body.messages[0].content[1].input_audio.data,
+      /^\[REDACTED_BASE64_BLOB:\d+_CHARS\]$/
+    );
+  });
+
   test('redactCassette processes all interactions', () => {
     const c = createCassette('test', {
       metadata: {
